@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schule hochladen</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#141413">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Schule">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root{
+    --bg:#f4f2ee; --card:#ffffff; --ink:#1d1c1a; --muted:#6f6b64; --line:#e4e0d8;
+    --accent:#2f5d50; --accent-ink:#ffffff; --accent-soft:#e3ece8; --warn:#a33a2b; --ok:#2f6d3a;
+    --radius:16px; --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 24px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#141413; --card:#1e1d1b; --ink:#f1efe9; --muted:#a39e94; --line:#33312d;
+      --accent:#7fb5a3; --accent-ink:#10201b; --accent-soft:#22302b; --warn:#ef8a78; --ok:#8fcf98;
+      --shadow:none; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+    -webkit-text-size-adjust:100%}
+  main{max-width:560px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom))}
+  header{padding:8px 4px 18px}
+  .kicker{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:600}
+  h1{font-size:30px;line-height:1.1;margin:6px 0 6px;letter-spacing:-.02em}
+  header p{margin:0;color:var(--muted)}
+  section{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);
+    border:1px solid var(--line);padding:16px;margin-bottom:12px}
+  label.t,.t{display:block;font-weight:600;font-size:15px;margin:0 0 10px}
+  .t small{font-weight:400;color:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{appearance:none;border:1px solid var(--line);background:transparent;color:var(--ink);
+    padding:9px 14px;border-radius:999px;font:inherit;font-size:15px;cursor:pointer;
+    transition:background .15s,border-color .15s}
+  .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  input[type=date],input[type=text],textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);
+    border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px}
+  textarea{min-height:96px;resize:vertical}
+  input:focus,textarea:focus,.chip:focus-visible,.drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+  .drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+    border:2px dashed var(--line);border-radius:14px;padding:26px 12px;text-align:center;cursor:pointer;
+    background:var(--accent-soft)}
+  .drop svg{width:34px;height:34px;color:var(--accent)}
+  .drop b{font-size:17px}
+  .drop span{color:var(--muted);font-size:14px}
+  .drop input{position:absolute;opacity:0;width:1px;height:1px}
+  ul.files{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+  ul.files li{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:12px}
+  .thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--bg);flex:none;
+    display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);font-weight:600}
+  .fn{flex:1;min-width:0}
+  .fn div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+  .fn small{color:var(--muted)}
+  .x{appearance:none;border:0;background:transparent;color:var(--muted);font-size:22px;width:36px;height:36px;cursor:pointer}
+  .st{font-size:13px;font-weight:600}
+  .st.ok{color:var(--ok)} .st.err{color:var(--warn)}
+  .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top,var(--bg) 70%,transparent)}
+  .bar .in{max-width:560px;margin:0 auto}
+  .go{width:100%;appearance:none;border:0;border-radius:14px;background:var(--accent);color:var(--accent-ink);
+    font:inherit;font-weight:700;font-size:17px;min-height:54px;cursor:pointer}
+  .go:disabled{opacity:.45;cursor:default}
+  .progress{height:6px;border-radius:6px;background:var(--line);overflow:hidden;margin-bottom:10px;display:none}
+  .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+  .msg{color:var(--warn);font-size:14px;margin:0 0 8px;min-height:0}
+  .done{text-align:center;padding:40px 16px}
+  .done .big{width:64px;height:64px;border-radius:50%;background:var(--accent-soft);color:var(--accent);
+    display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
+  .done h2{margin:0 0 6px;font-size:24px}
+  .done p{color:var(--muted);margin:0 0 20px}
+  .hint{font-size:13px;color:var(--muted);margin:8px 0 0}
+  .mic{display:flex;align-items:center;gap:10px;margin-top:10px}
+  .mic button{appearance:none;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:15px;
+    border-radius:999px;padding:9px 14px;display:flex;align-items:center;gap:8px;cursor:pointer}
+  .mic button svg{width:18px;height:18px;color:var(--accent)}
+  .mic button.rec{background:var(--warn);border-color:var(--warn);color:#fff}
+  .mic button.rec svg{color:#fff}
+  .mic .zeit{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+  .row>div{min-width:0}
+  input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;width:100%;text-align:left}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="kicker">Schulassistent</div>
+    <h1>Material hochladen</h1>
+    <p>Fotos, Scans, Mitschriften, Aufnahmen. Der Assistent sortiert und macht daraus die Zusammenfassungen.</p>
+  </header>
+
+  <div id="form">
+    <section>
+      <span class="t">Fach</span>
+      <div class="chips" id="faecher" role="group" aria-label="Fach"></div>
+    </section>
+
+    <section>
+      <div class="row">
+        <div><label class="t" for="datum">Datum der Stunde</label><input type="date" id="datum"></div>
+        <div><label class="t" for="von">Dein Name</label><input type="text" id="von" placeholder="z. B. Jolina" autocomplete="given-name"></div>
+      </div>
+    </section>
+
+    <section>
+      <span class="t">Was ist dabei? <small>(mehrere möglich)</small></span>
+      <div class="chips" id="arten" role="group" aria-label="Art"></div>
+      <label class="t" for="was" style="margin-top:14px">Kurz beschreiben <small>(Thema, Aufgabe, Hinweise)</small></label>
+      <textarea id="was" placeholder="z. B. Buchseite 126 + Tafelbild, Aufgabe 3b–d ist Hausaufgabe bis Do"></textarea>
+      <div class="mic" id="mic" hidden>
+        <button type="button" id="micBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Lieber einsprechen</span></button>
+        <span class="zeit" id="micZeit"></span>
+      </div>
+      <p class="hint" id="micHinweis" hidden></p>
+    </section>
+
+    <section>
+      <label class="drop" for="datei">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <b>Dateien auswählen</b>
+        <span>Fotos, Kamera, Dateien-App · mehrere möglich</span>
+        <input type="file" id="datei" multiple>
+      </label>
+      <ul class="files" id="liste"></ul>
+      <p class="hint">Große Fotos werden vor dem Hochladen verkleinert, damit es schnell geht. Text bleibt gut lesbar.</p>
+    </section>
+  </div>
+
+  <div id="fertig" class="done" hidden>
+    <div class="big"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h2>Angekommen</h2>
+    <p id="fertigText">Danke! Der Assistent kümmert sich darum.</p>
+    <button class="go" id="nochmal" type="button">Noch etwas hochladen</button>
+  </div>
+</main>
+
+<div class="bar" id="bar">
+  <div class="in">
+    <p class="msg" id="msg"></p>
+    <div class="progress" id="prog"><i></i></div>
+    <button class="go" id="los" type="button" disabled>Hochladen</button>
+  </div>
+</div>
+
+<script>
+var FAECHER = ['Biologie','Englisch','Ethik','Geschichte','Deutsch','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe','Organisation'];
+var ARTEN = ['Tafelbild / Folie','Mitschrift','Arbeitsblatt','Buchseite','Aufgabe / Hausaufgabe','Korrigierte Arbeit','Vortrag / Präsentation','Tonaufnahme / Transkript','Sonstiges'];
+var MAX_SEITE = 3200, MAX_MB = 45;
+var state = {fach:null, arten:[], files:[], busy:false};
+var $ = function(id){ return document.getElementById(id); };
+
+// Server: Google-Apps-Script-Schnittstelle (doPost). Ohne Cookies, daher keine Probleme mit mehreren Google-Konten.
+var API = 'https://script.google.com/macros/s/AKfycbyzV-lPNAtn9PyC1-Obo8SguIFHytsCz2gWiGy6Xk5B8oxqyDpL_H_gBY1_L_7vHX6N6g/exec';
+var AKTION = {starteUpload:function(meta){return {aktion:'start',meta:meta};},
+  ladeDatei:function(id,name,mime,b64){return {aktion:'datei',id:id,name:name,mime:mime,b64:b64};},
+  beendeUpload:function(id,namen){return {aktion:'ende',id:id,namen:namen};}};
+var ERGEBNIS = {starteUpload:'id', ladeDatei:'name', beendeUpload:'fertig'};
+
+function chips(el, items, key, mehrfach){
+  items.forEach(function(v){
+    var b = document.createElement('button');
+    b.type='button'; b.className='chip'; b.textContent=v;
+    b.setAttribute('aria-pressed','false');
+    b.onclick=function(){ if(state.busy) return;
+      if (mehrfach) { var i=state[key].indexOf(v); if(i<0) state[key].push(v); else state[key].splice(i,1);
+        b.setAttribute('aria-pressed', String(i<0)); }
+      else { state[key]=v; [].forEach.call(el.children,function(c){c.setAttribute('aria-pressed', String(c===b));}); }
+      check(); };
+    el.appendChild(b);
+  });
+}
+// Sprachnotiz: direkt auf der Seite aufnehmen, wird als Datei mit hochgeladen und später transkribiert
+var rec=null, recTeile=[], recStart=0, recUhr=null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) $('mic').hidden=false;
+function micHinweis(t){ $('micHinweis').textContent=t; $('micHinweis').hidden=!t; }
+$('micBtn').onclick=function(){
+  if (state.busy) return;
+  if (rec && rec.state==='recording') { rec.stop(); return; }
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    var typ = MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '';
+    rec = typ ? new MediaRecorder(stream,{mimeType:typ}) : new MediaRecorder(stream);
+    recTeile=[]; rec.ondataavailable=function(e){ if(e.data && e.data.size) recTeile.push(e.data); };
+    rec.onstop=function(){
+      stream.getTracks().forEach(function(t){t.stop();}); clearInterval(recUhr);
+      $('micBtn').classList.remove('rec'); $('micBtn').lastChild.textContent='Weitere Sprachnotiz'; $('micZeit').textContent='';
+      var mime=rec.mimeType||typ||'audio/webm', end=/mp4|m4a|aac/.test(mime)?'m4a':'webm';
+      var d=new Date(), hm=('0'+d.getHours()).slice(-2)+('0'+d.getMinutes()).slice(-2)+('0'+d.getSeconds()).slice(-2);
+      var f=new File(recTeile,'Sprachnotiz_'+hm+'.'+end,{type:mime.split(';')[0]});
+      if (f.size) { state.files.push({file:f,status:''}); render(); check(); micHinweis('Sprachnotiz angehängt. Sie wird abends automatisch in Text umgewandelt.'); }
+    };
+    rec.start(1000); recStart=Date.now();
+    $('micBtn').classList.add('rec'); $('micBtn').lastChild.textContent='Aufnahme beenden'; micHinweis('');
+    recUhr=setInterval(function(){ var s=Math.floor((Date.now()-recStart)/1000); $('micZeit').textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2); },500);
+  }).catch(function(){
+    micHinweis('Aufnehmen geht hier leider nicht. Tipp: im Textfeld das Mikrofon der Tastatur nutzen.');
+  });
+};
+
+chips($('faecher'), FAECHER, 'fach', false);
+chips($('arten'), ARTEN, 'arten', true);
+
+function heute(){ var d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
+$('datum').value = heute();
+try { $('von').value = localStorage.getItem('sa_name') || ''; } catch(e){}
+
+function mb(n){ return (n/1048576).toFixed(n<1048576?2:1).replace('.',',')+' MB'; }
+
+$('datei').onchange = function(e){
+  [].forEach.call(e.target.files, function(f){ state.files.push({file:f, status:''}); });
+  e.target.value=''; render(); check();
+};
+
+function render(){
+  var ul=$('liste'); ul.innerHTML='';
+  state.files.forEach(function(it,i){
+    var li=document.createElement('li'), f=it.file, th;
+    if (/^audio\//.test(f.type)) { th=document.createElement('div'); th.className='thumb'; th.textContent='TON'; }
+    else if (/^image\//.test(f.type)) { th=document.createElement('img'); th.className='thumb'; th.alt='';
+      th.src=it.url||(it.url=URL.createObjectURL(f)); }
+    else { th=document.createElement('div'); th.className='thumb';
+      th.textContent=(f.name.split('.').pop()||'?').slice(0,4).toUpperCase(); }
+    var fn=document.createElement('div'); fn.className='fn';
+    var n=document.createElement('div'); n.textContent=f.name;
+    var s=document.createElement('small'); s.textContent=mb(f.size);
+    fn.appendChild(n); fn.appendChild(s);
+    li.appendChild(th); li.appendChild(fn);
+    if (it.status) { var st=document.createElement('span'); st.className='st '+(it.status==='fertig'?'ok':it.status==='Fehler'?'err':'');
+      st.textContent=it.status; li.appendChild(st); }
+    else { var x=document.createElement('button'); x.className='x'; x.type='button'; x.setAttribute('aria-label','Entfernen'); x.textContent='×';
+      x.onclick=function(){ state.files.splice(i,1); render(); check(); }; li.appendChild(x); }
+    ul.appendChild(li);
+  });
+}
+
+function check(){
+  var fehlt = !state.fach ? 'Fach wählen' : !state.files.length ? 'Dateien auswählen' : '';
+  $('los').disabled = !!fehlt || state.busy;
+  $('los').textContent = state.busy ? 'Wird hochgeladen …' : fehlt ? fehlt : state.files.length+' Datei'+(state.files.length>1?'en':'')+' hochladen';
+}
+
+function verkleinern(f){
+  return new Promise(function(res){
+    if (!/^image\/(jpeg|png|heic|heif|webp)$/.test(f.type) || !window.createImageBitmap) return res(f);
+    createImageBitmap(f).then(function(bm){
+      var s = Math.min(1, MAX_SEITE/Math.max(bm.width,bm.height));
+      if (s===1 && f.size<3e6 && f.type==='image/jpeg') return res(f);
+      var c=document.createElement('canvas'); c.width=Math.round(bm.width*s); c.height=Math.round(bm.height*s);
+      c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+      c.toBlob(function(b){ if(!b || b.size>=f.size) return res(f);
+        res(new File([b], f.name.replace(/\.[^.]+$/,'')+'.jpg', {type:'image/jpeg'})); }, 'image/jpeg', 0.88);
+    }).catch(function(){ res(f); });
+  });
+}
+
+function base64(f){
+  return new Promise(function(res,rej){ var r=new FileReader();
+    r.onload=function(){ res(String(r.result).split(',')[1]||''); }; r.onerror=rej; r.readAsDataURL(f); });
+}
+
+function call(fn){ var args=[].slice.call(arguments,1), body=JSON.stringify(AKTION[fn].apply(null,args)), versuch=0;
+  function los(){ versuch++;
+    return fetch(API,{method:'POST',body:body,redirect:'follow',credentials:'omit'})
+      .then(function(r){ if(!r.ok) throw new Error('Server antwortet nicht ('+r.status+')'); return r.json(); })
+      .then(function(d){ if(!d.ok) throw new Error(d.fehler||'Fehler'); return d[ERGEBNIS[fn]]; })
+      .catch(function(e){ if(versuch<3 && !/Fach|zu groß|Ungültig/.test(e.message)) return new Promise(function(ok){setTimeout(ok,1200*versuch);}).then(los); throw e; }); }
+  return los(); }
+
+function fortschritt(x){ $('prog').style.display='block'; $('prog').firstChild.style.width=Math.round(x*100)+'%'; }
+
+$('los').onclick = function(){
+  if (state.busy) return;
+  if (rec && rec.state==='recording') { $('msg').textContent='Bitte erst die Aufnahme beenden.'; return; }
+  state.busy=true; $('msg').textContent=''; check(); fortschritt(0.03);
+  var von=$('von').value.trim(); try{ localStorage.setItem('sa_name', von); }catch(e){}
+  var meta={fach:state.fach, art:state.arten, datum:$('datum').value, von:von, was:$('was').value};
+  var namen=[], fehler=0, n=state.files.length;
+  call('starteUpload', meta).then(function(id){
+    var kette=Promise.resolve();
+    state.files.forEach(function(it,i){
+      kette=kette.then(function(){
+        it.status='lädt …'; render();
+        return verkleinern(it.file).then(function(f){
+          if (f.size>MAX_MB*1048576) throw new Error('zu groß');
+          return base64(f).then(function(b){ return call('ladeDatei', id, f.name, f.type, b); });
+        }).then(function(name){ namen.push(name); it.status='fertig'; },
+                function(){ fehler++; it.status='Fehler'; })
+          .then(function(){ render(); fortschritt(0.05+0.9*(i+1)/n); });
+      });
+    });
+    return kette.then(function(){ return call('beendeUpload', id, namen); });
+  }).then(function(){
+    fortschritt(1); state.busy=false;
+    if (fehler && !namen.length) throw new Error('Keine Datei hochgeladen.');
+    $('fertigText').textContent = namen.length+' Datei'+(namen.length>1?'en':'')+' für '+state.fach+' angekommen'+
+      (fehler? ', '+fehler+' fehlgeschlagen (bitte nochmal schicken).' : '. Der Assistent kümmert sich darum.');
+    $('form').hidden=true; $('bar').hidden=true; $('fertig').hidden=false; window.scrollTo(0,0);
+  }).catch(function(e){
+    state.busy=false; check();
+    $('msg').textContent='Hat nicht geklappt: '+(e && e.message ? e.message : e)+' – bitte nochmal versuchen.';
+  });
+};
+
+$('nochmal').onclick=function(){
+  state.files=[]; state.arten=[]; $('was').value=''; render();
+  [].forEach.call($('arten').children,function(c){c.setAttribute('aria-pressed','false');});
+  $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check();
+};
+check();
+</script>
+</body>
+</html>
