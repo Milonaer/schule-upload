@@ -155,7 +155,7 @@
 <script>
 var FAECHER = ['Biologie','Englisch','Ethik','Geschichte','Deutsch','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe','Organisation'];
 var ARTEN = ['Tafelbild / Folie','Mitschrift','Arbeitsblatt','Buchseite','Aufgabe / Hausaufgabe','Korrigierte Arbeit','Vortrag / Präsentation','Tonaufnahme / Transkript','Sonstiges'];
-var MAX_SEITE = 3200, MAX_MB = 45;
+var MAX_SEITE = 3200, MAX_MB = 1000, TEIL_MB = 12;   // große Dateien (z. B. Stundenaufnahmen) gehen in Teilen, der Mac setzt sie wieder zusammen
 var state = {fach:null, arten:[], files:[], busy:false};
 var $ = function(id){ return document.getElementById(id); };
 
@@ -291,7 +291,13 @@ $('los').onclick = function(){
         it.status='lädt …'; render();
         return verkleinern(it.file).then(function(f){
           if (f.size>MAX_MB*1048576) throw new Error('zu groß');
-          return base64(f).then(function(b){ return call('ladeDatei', id, f.name, f.type, b); });
+          var T=TEIL_MB*1048576;
+          if (f.size<=T) return base64(f).then(function(b){ return call('ladeDatei', id, f.name, f.type, b); });
+          var n=Math.ceil(f.size/T), k=Promise.resolve(), z=function(x){ return ('00'+x).slice(-3); };
+          for (var t=0;t<n;t++) (function(t){ k=k.then(function(){
+            it.status='Teil '+(t+1)+'/'+n; render();
+            return base64(f.slice(t*T,(t+1)*T)).then(function(b){ return call('ladeDatei', id, f.name+'.teil-'+z(t+1)+'-von-'+z(n), 'application/octet-stream', b); }); }); })(t);
+          return k.then(function(){ return f.name; });
         }).then(function(name){ namen.push(name); it.status='fertig'; },
                 function(){ fehler++; it.status='Fehler'; })
           .then(function(){ render(); fortschritt(0.05+0.9*(i+1)/n); });
