@@ -113,9 +113,11 @@
     </section>
 
     <section>
-      <span class="t">Was ist dabei? <small>(mehrere möglich)</small></span>
-      <div class="chips" id="arten" role="group" aria-label="Art"></div>
-      <label class="t" for="was" style="margin-top:14px">Kurz beschreiben <small>(Thema, Aufgabe, Hinweise)</small></label>
+      <div id="artenBox">
+        <span class="t">Was ist dabei? <small>(mehrere möglich)</small></span>
+        <div class="chips" id="arten" role="group" aria-label="Art"></div>
+      </div>
+      <label class="t" for="was" id="wasLabel" style="margin-top:14px">Kurz beschreiben <small>(Thema, Aufgabe, Hinweise)</small></label>
       <textarea id="was" placeholder="z. B. Buchseite 126 + Tafelbild, Aufgabe 3b–d ist Hausaufgabe bis Do"></textarea>
       <div class="mic" id="mic" hidden>
         <button type="button" id="micBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Lieber einsprechen</span></button>
@@ -153,7 +155,7 @@
 </div>
 
 <script>
-var FAECHER = ['Biologie','Englisch','Ethik','Geschichte','Deutsch','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe','Organisation'];
+var FAECHER = ['Biologie','Englisch','Ethik','Geschichte','Deutsch','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe','Organisation','Feedback'];
 var ARTEN = ['Tafelbild / Folie','Mitschrift','Arbeitsblatt','Buchseite','Aufgabe / Hausaufgabe','Korrigierte Arbeit','Vortrag / Präsentation','Tonaufnahme / Transkript','Sonstiges'];
 var MAX_SEITE = 3200, MAX_MB = 1000, TEIL_MB = 12;   // große Dateien (z. B. Stundenaufnahmen) gehen in Teilen, der Mac setzt sie wieder zusammen
 var state = {fach:null, arten:[], files:[], busy:false};
@@ -242,11 +244,27 @@ function render(){
   });
 }
 
+// Feedback: eigene „Fach“-Auswahl. Ohne Art, Text oder Sprachnotiz reicht, Dateien (z. B. Screenshot) sind freiwillig.
+var FB_TEXT = {label:'Dein Feedback <small>(was gut ist, was besser werden soll)</small>',
+  ph:'z. B. Lernzettel Bio: mehr Abbildungen · Hausaufgabe kam zu spät · Idee für die Seite …'};
+var NORMAL = {label:$('wasLabel').innerHTML, ph:$('was').placeholder};
+function istFeedback(){ return state.fach==='Feedback'; }
+function modus(){ var fb=istFeedback(), t=fb?FB_TEXT:NORMAL;
+  $('artenBox').hidden=fb;
+  if ($('wasLabel').innerHTML!==t.label) { $('wasLabel').innerHTML=t.label; $('was').placeholder=t.ph; } }
+
 function check(){
-  var fehlt = !state.fach ? 'Fach wählen' : !state.files.length ? 'Dateien auswählen' : '';
+  modus();
+  var fb=istFeedback(), text=$('was').value.trim();
+  var fehlt = !state.fach ? 'Fach wählen'
+    : fb ? (!state.files.length && !text ? 'Feedback schreiben' : '')
+    : !state.files.length ? 'Dateien auswählen' : '';
   $('los').disabled = !!fehlt || state.busy;
-  $('los').textContent = state.busy ? 'Wird hochgeladen …' : fehlt ? fehlt : state.files.length+' Datei'+(state.files.length>1?'en':'')+' hochladen';
+  $('los').textContent = state.busy ? 'Wird hochgeladen …' : fehlt ? fehlt
+    : fb ? 'Feedback senden'
+    : state.files.length+' Datei'+(state.files.length>1?'en':'')+' hochladen';
 }
+$('was').addEventListener('input', check);
 
 function verkleinern(f){
   return new Promise(function(res){
@@ -282,9 +300,13 @@ $('los').onclick = function(){
   if (rec && rec.state==='recording') { $('msg').textContent='Bitte erst die Aufnahme beenden.'; return; }
   state.busy=true; $('msg').textContent=''; check(); fortschritt(0.03);
   var von=$('von').value.trim(); try{ localStorage.setItem('sa_name', von); }catch(e){}
-  var meta={fach:state.fach, art:state.arten, datum:$('datum').value, von:von, was:$('was').value};
+  var meta={fach:state.fach, art:istFeedback()?[]:state.arten, datum:$('datum').value, von:von, was:$('was').value};
   var namen=[], fehler=0, n=state.files.length;
-  call('starteUpload', meta).then(function(id){
+  // Kennt der Server „Feedback“ noch nicht (ältere Skript-Version), geht es als Organisation mit Kennzeichen [Feedback].
+  call('starteUpload', meta).catch(function(e){
+    if (meta.fach!=='Feedback' || !/Fach/.test(e && e.message)) throw e;
+    return call('starteUpload', {fach:'Organisation', art:[], datum:meta.datum, von:von, was:'[Feedback] '+meta.was});
+  }).then(function(id){
     var kette=Promise.resolve();
     state.files.forEach(function(it,i){
       kette=kette.then(function(){
@@ -307,7 +329,7 @@ $('los').onclick = function(){
   }).then(function(){
     fortschritt(1); state.busy=false;
     if (fehler && !namen.length) throw new Error('Keine Datei hochgeladen.');
-    $('fertigText').textContent = namen.length+' Datei'+(namen.length>1?'en':'')+' für '+state.fach+' angekommen'+
+    $('fertigText').textContent = (meta.fach==='Feedback' && !n) ? 'Feedback angekommen. Danke, das hilft dem System!' : namen.length+' Datei'+(namen.length>1?'en':'')+' für '+state.fach+' angekommen'+
       (fehler? ', '+fehler+' fehlgeschlagen (bitte nochmal schicken).' : '. Der Assistent kümmert sich darum.');
     $('form').hidden=true; $('bar').hidden=true; $('fertig').hidden=false; window.scrollTo(0,0);
   }).catch(function(e){
