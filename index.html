@@ -155,7 +155,7 @@
 </div>
 
 <script>
-var FAECHER = ['Biologie','Englisch','Ethik','Geschichte','Deutsch','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe','Organisation','Feedback'];
+var FAECHER = ['Biologie','Englisch','Ethik','Seminarfach','Geschichte','Deutsch','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe','Organisation','Feedback'];
 var ARTEN = ['Tafelbild / Folie','Mitschrift','Arbeitsblatt','Buchseite','Aufgabe / Hausaufgabe','Korrigierte Arbeit','Vortrag / Präsentation','Tonaufnahme / Transkript','Sonstiges'];
 var MAX_SEITE = 3200, MAX_MB = 1000, TEIL_MB = 12;   // große Dateien (z. B. Stundenaufnahmen) gehen in Teilen, der Mac setzt sie wieder zusammen
 var state = {fach:null, arten:[], files:[], busy:false};
@@ -302,10 +302,10 @@ $('los').onclick = function(){
   var von=$('von').value.trim(); try{ localStorage.setItem('sa_name', von); }catch(e){}
   var meta={fach:state.fach, art:istFeedback()?[]:state.arten, datum:$('datum').value, von:von, was:$('was').value};
   var namen=[], fehler=0, n=state.files.length;
-  // Kennt der Server „Feedback“ noch nicht (ältere Skript-Version), geht es als Organisation mit Kennzeichen [Feedback].
+  // Kennt der Server „Feedback“ oder „Seminarfach“ noch nicht (ältere Skript-Version), geht es als Organisation mit Kennzeichen [Feedback] bzw. [Seminarfach].
   call('starteUpload', meta).catch(function(e){
-    if (meta.fach!=='Feedback' || !/Fach/.test(e && e.message)) throw e;
-    return call('starteUpload', {fach:'Organisation', art:[], datum:meta.datum, von:von, was:'[Feedback] '+meta.was});
+    if (['Feedback','Seminarfach'].indexOf(meta.fach)<0 || !/Fach/.test(e && e.message)) throw e;
+    return call('starteUpload', {fach:'Organisation', art:meta.art, datum:meta.datum, von:von, was:'['+meta.fach+'] '+meta.was});
   }).then(function(id){
     var kette=Promise.resolve();
     state.files.forEach(function(it,i){
