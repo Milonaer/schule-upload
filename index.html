@@ -290,7 +290,7 @@ function call(fn){ var args=[].slice.call(arguments,1), body=JSON.stringify(AKTI
     return fetch(API,{method:'POST',body:body,redirect:'follow',credentials:'omit'})
       .then(function(r){ if(!r.ok) throw new Error('Server antwortet nicht ('+r.status+')'); return r.json(); })
       .then(function(d){ if(!d.ok) throw new Error(d.fehler||'Fehler'); return d[ERGEBNIS[fn]]; })
-      .catch(function(e){ if(versuch<3 && !/Fach|zu groß|Ungültig/.test(e.message)) return new Promise(function(ok){setTimeout(ok,1200*versuch);}).then(los); throw e; }); }
+      .catch(function(e){ if(versuch<5 && !/Fach|zu groß|Ungültig/.test(e.message)) return new Promise(function(ok){setTimeout(ok,[1500,4000,8000,15000][versuch-1]);}).then(los); throw e; }); }
   return los(); }
 
 function fortschritt(x){ $('prog').style.display='block'; $('prog').firstChild.style.width=Math.round(x*100)+'%'; }
@@ -307,10 +307,9 @@ $('los').onclick = function(){
     if (['Feedback','Seminarfach'].indexOf(meta.fach)<0 || !/Fach/.test(e && e.message)) throw e;
     return call('starteUpload', {fach:'Organisation', art:meta.art, datum:meta.datum, von:von, was:'['+meta.fach+'] '+meta.was});
   }).then(function(id){
-    var kette=Promise.resolve();
-    state.files.forEach(function(it,i){
-      kette=kette.then(function(){
-        it.status='lädt …'; render();
+    var kette=Promise.resolve(), schlecht=[];
+    function eine(it,i,zweiter){
+        it.status=zweiter?'neuer Versuch …':'lädt …'; render();
         return verkleinern(it.file).then(function(f){
           if (f.size>MAX_MB*1048576) throw new Error('zu groß');
           var T=TEIL_MB*1048576;
@@ -321,16 +320,22 @@ $('los').onclick = function(){
             return base64(f.slice(t*T,(t+1)*T)).then(function(b){ return call('ladeDatei', id, f.name+'.teil-'+z(t+1)+'-von-'+z(n), 'application/octet-stream', b); }); }); })(t);
           return k.then(function(){ return f.name; });
         }).then(function(name){ namen.push(name); it.status='fertig'; },
-                function(){ fehler++; it.status='Fehler'; })
-          .then(function(){ render(); fortschritt(0.05+0.9*(i+1)/n); });
-      });
-    });
-    return kette.then(function(){ return call('beendeUpload', id, namen); });
+                function(){ if(zweiter){ fehler++; it.status='Fehler'; } else { schlecht.push(it); it.status='wartet auf 2. Versuch'; } })
+          .then(function(){ render(); if(!zweiter) fortschritt(0.05+0.9*(i+1)/n); });
+    }
+    state.files.forEach(function(it,i){ kette=kette.then(function(){ return eine(it,i,false); }); });
+    // Zweiter Durchgang für alles, was trotz Wiederholungen nicht ankam (nach kurzer Pause)
+    kette=kette.then(function(){ if(!schlecht.length) return;
+      return new Promise(function(ok){setTimeout(ok,5000);}).then(function(){
+        var k2=Promise.resolve(); schlecht.forEach(function(it){ k2=k2.then(function(){ return eine(it,0,true); }); }); return k2; }); });
+    return kette.then(function(){ state.fehlgeschlagen=state.files.filter(function(it){ return it.status==='Fehler'; });
+      return call('beendeUpload', id, namen); });
   }).then(function(){
     fortschritt(1); state.busy=false;
     if (fehler && !namen.length) throw new Error('Keine Datei hochgeladen.');
     $('fertigText').textContent = (meta.fach==='Feedback' && !n) ? 'Feedback angekommen. Danke, das hilft dem System!' : namen.length+' Datei'+(namen.length>1?'en':'')+' für '+state.fach+' angekommen'+
-      (fehler? ', '+fehler+' fehlgeschlagen (bitte nochmal schicken).' : '. Der Assistent kümmert sich darum.');
+      (fehler? ', '+fehler+' fehlgeschlagen. Tippe unten, um nur diese nochmal zu schicken.' : '. Der Assistent kümmert sich darum.');
+    $('nochmal').textContent = fehler ? 'Fehlgeschlagene nochmal senden' : 'Noch etwas hochladen';
     $('form').hidden=true; $('bar').hidden=true; $('fertig').hidden=false; window.scrollTo(0,0);
   }).catch(function(e){
     state.busy=false; check();
@@ -339,6 +344,9 @@ $('los').onclick = function(){
 };
 
 $('nochmal').onclick=function(){
+  var rest=state.fehlgeschlagen||[]; state.fehlgeschlagen=[];
+  if (rest.length) { state.files=rest; rest.forEach(function(it){ it.status=''; }); render();
+    $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check(); $('los').click(); return; }
   state.files=[]; state.arten=[]; $('was').value=''; render();
   [].forEach.call($('arten').children,function(c){c.setAttribute('aria-pressed','false');});
   $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check();
