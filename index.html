@@ -94,6 +94,12 @@
   .offen p{margin:0 0 10px;font-size:15px}
   .klein{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:14px;
     border-radius:999px;padding:7px 12px;cursor:pointer}
+  .scan{display:flex;align-items:center;gap:12px;width:100%;margin-top:10px;appearance:none;border:1px solid var(--line);
+    background:transparent;color:var(--ink);border-radius:14px;padding:12px 14px;font:inherit;text-align:left;cursor:pointer}
+  .scan svg{width:30px;height:30px;color:var(--accent);flex:none}
+  .scan b{display:block;font-size:16px}
+  .scan small{display:block;color:var(--muted);font-size:13px}
+  .scan:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -143,6 +149,10 @@
         <span>Fotos, Kamera, Dateien-App · mehrere möglich</span>
         <input type="file" id="datei" multiple>
       </label>
+      <button class="scan" type="button" id="scanBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        <span><b>Dokument scannen</b><small id="scanInfo">Seite für Seite fotografieren, wird ein PDF</small></span>
+      </button>
       <ul class="files" id="liste"></ul>
       <p class="hint">Sehr große Fotos werden vor dem Hochladen verkleinert (Text bleibt gut lesbar), PDFs und Aufnahmen nie. Große Dateien gehen in kleinen Teilen, eine Datei nach der anderen.</p>
     </section>
@@ -269,7 +279,7 @@ function render(){
       th.textContent=/^audio\//.test(f.type)?'TON':/^image\//.test(f.type)?'FOTO':(f.name.split('.').pop()||'?').slice(0,4).toUpperCase(); }
     var fn=document.createElement('div'); fn.className='fn';
     var n=document.createElement('div'); n.textContent=f.name;
-    var s=document.createElement('small'); s.textContent=mb(f.size);
+    var s=document.createElement('small'); s.textContent=mb(f.size)+(it.seiten?' · '+it.seiten+' Seite'+(it.seiten>1?'n':''):'');
     fn.appendChild(n); fn.appendChild(s);
     if (it.fehler) { var e=document.createElement('small'); e.className='err'; e.style.display='block'; e.textContent=it.fehler; fn.appendChild(e); }
     li.appendChild(th); li.appendChild(fn);
@@ -277,7 +287,7 @@ function render(){
       st.className='st '+(it.status==='fertig'||it.status==='schon da'?'ok':it.status==='Fehler'?'err':'');
       st.textContent=it.status; li.appendChild(st); }
     else { var x=document.createElement('button'); x.className='x'; x.type='button'; x.setAttribute('aria-label','Entfernen'); x.textContent='×';
-      x.onclick=function(){ state.files.splice(i,1); render(); check(); }; li.appendChild(x); }
+      x.onclick=function(){ state.files.splice(i,1); render(); check(); if (it.scan) merkeScans(); }; li.appendChild(x); }
     ul.appendChild(li);
   });
 }
@@ -440,7 +450,7 @@ $('los').onclick = function(){
         return k.then(function(){ return f.name; });
       }).then(function(name){
         o.fertig[key]=name; delete o.teile[key]; if (o.namen.indexOf(name)<0) o.namen.push(name); speichereOffen(o);
-        it.status='fertig'; it.fehler=''; it.gesendet=it.file.size; neu++;
+        it.status='fertig'; it.fehler=''; it.gesendet=it.file.size; neu++; if (it.scan) merkeScans();
       }, function(e){
         var msg=e&&e.message||String(e);
         if (/Ungültig/.test(msg)) { ordnerWeg=true; it.status=''; it.fehler=''; return; }   // alter Ordner schon verarbeitet
@@ -484,10 +494,62 @@ $('nochmal').onclick=function(){
     $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check();
     if (weg.length) { $('msg').textContent='Bitte neu auswählen (ließ sich nicht lesen): '+weg.map(function(it){ return it.file.name; }).join(', '); return; }
     $('los').click(); return; }
-  state.files=[]; state.arten=[]; $('was').value=''; render();
+  state.files=[]; state.arten=[]; $('was').value=''; render(); merkeScans();
   [].forEach.call($('arten').children,function(c){c.setAttribute('aria-pressed','false');});
   $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check(); zeigeOffen();
 };
+// Dokument scannen: Der Scanner (scanner.js) wird erst beim ersten Tippen geladen. Fertige Scans und angefangene Seiten
+// liegen im Browser-Speicher (IndexedDB), damit sie ein Neuladen des Tabs überstehen (Android bei wenig Speicher).
+var SAdb=(function(){ var dbP=null;
+  function oeffneDb(){ if (!dbP) dbP=new Promise(function(ok,no){ try { var r=indexedDB.open('sa_scan',1);
+      r.onupgradeneeded=function(){ r.result.createObjectStore('kv'); };
+      r.onsuccess=function(){ ok(r.result); }; r.onerror=function(){ no(r.error); }; } catch(e){ no(e); } });
+    return dbP; }
+  function tx(modus,fn){ return oeffneDb().then(function(d){ return new Promise(function(ok,no){
+    var t=d.transaction('kv',modus), r=fn(t.objectStore('kv'));
+    t.oncomplete=function(){ ok(r&&r.result); }; t.onerror=t.onabort=function(){ no(t.error); }; }); }); }
+  return { get:function(k){ return tx('readonly',function(s){ return s.get(k); }).catch(function(){}); },
+    set:function(k,v){ return tx('readwrite',function(s){ s.put(v,k); }).catch(function(){}); },
+    del:function(k){ return tx('readwrite',function(s){ s.delete(k); }).catch(function(){}); } };
+})();
+window.SAdb=SAdb;
+var scannerP=null;
+function ladeScanner(){
+  if (window.Scanner) return Promise.resolve();
+  if (!scannerP) scannerP=new Promise(function(ok,no){ var s=document.createElement('script'); s.src='scanner.js?v=1';
+    s.onload=ok; s.onerror=function(){ scannerP=null; s.remove(); no(new Error('Der Scanner ließ sich nicht laden (Internet?). Bitte nochmal tippen.')); };
+    document.head.appendChild(s); });
+  return scannerP;
+}
+function scanKnopf(n){ $('scanInfo').textContent = n ? 'Angefangener Scan mit '+n+' Seite'+(n===1?'':'n')+' – weitermachen'
+  : 'Seite für Seite fotografieren, wird ein PDF'; }
+function merkeScans(){
+  var l=state.files.filter(function(it){ return it.scan && it.status!=='fertig'; })
+    .map(function(it){ return {name:it.file.name, blob:it.file, thumb:it.thumb||'', zeit:it.scan, seiten:it.seiten}; });
+  return l.length ? SAdb.set('scans',l) : SAdb.del('scans');
+}
+function scanFertig(file, thumb, n){
+  var name=file.name, k=2;
+  while (state.files.some(function(it){ return it.file.name===name; })) name=file.name.replace(/\.pdf$/,'_'+(k++)+'.pdf');
+  if (name!==file.name) file=new File([file],name,{type:'application/pdf'});
+  state.files.push({file:file, status:'', thumb:thumb, scan:Date.now(), seiten:n});
+  render(); check(); merkeScans(); scanKnopf(0);
+}
+$('scanBtn').onclick=function(){
+  if (state.busy) return; $('msg').textContent='';
+  ladeScanner().then(function(){ Scanner.oeffne({fertig:scanFertig, zu:scanKnopf}); })
+    .catch(function(e){ $('msg').textContent=e.message; });
+};
+SAdb.get('scans').then(function(l){
+  if (!Array.isArray(l)) return; var n=0;
+  l.forEach(function(x){
+    if (!x || !x.blob || Date.now()-x.zeit>3*86400000) return;
+    if (state.files.some(function(it){ return it.file.name===x.name; })) return;
+    state.files.push({file:new File([x.blob],x.name,{type:'application/pdf'}), status:'', thumb:x.thumb, scan:x.zeit, seiten:x.seiten}); n++; });
+  if (n) { render(); check(); }
+});
+SAdb.get('seiten').then(function(ids){ scanKnopf(Array.isArray(ids)?ids.length:0); });
+
 zeigeOffen();
 check();
 </script>
