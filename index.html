@@ -88,6 +88,12 @@
   .mic .zeit{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
   .row>div{min-width:0}
   input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;width:100%;text-align:left}
+  .fn .err{color:var(--warn);white-space:normal}
+  .info{color:var(--muted);font-size:13px;margin:0 0 8px}
+  .offen{border-color:var(--accent);background:var(--accent-soft)}
+  .offen p{margin:0 0 10px;font-size:15px}
+  .klein{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:14px;
+    border-radius:999px;padding:7px 12px;cursor:pointer}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -100,6 +106,10 @@
   </header>
 
   <div id="form">
+    <section class="offen" id="offen" hidden>
+      <p id="offenText"></p>
+      <button class="klein" type="button" id="offenWeg">Verwerfen</button>
+    </section>
     <section>
       <span class="t">Fach</span>
       <div class="chips" id="faecher" role="group" aria-label="Fach"></div>
@@ -134,7 +144,7 @@
         <input type="file" id="datei" multiple>
       </label>
       <ul class="files" id="liste"></ul>
-      <p class="hint">Große Fotos werden vor dem Hochladen verkleinert, damit es schnell geht. Text bleibt gut lesbar.</p>
+      <p class="hint">Sehr große Fotos werden vor dem Hochladen verkleinert (Text bleibt gut lesbar), PDFs und Aufnahmen nie. Große Dateien gehen in kleinen Teilen, eine Datei nach der anderen.</p>
     </section>
   </div>
 
@@ -149,16 +159,24 @@
 <div class="bar" id="bar">
   <div class="in">
     <p class="msg" id="msg"></p>
+    <p class="info" id="info" hidden>Bitte diese Seite offen und den Bildschirm an lassen, bis „Angekommen“ erscheint.</p>
     <div class="progress" id="prog"><i></i></div>
     <button class="go" id="los" type="button" disabled>Hochladen</button>
   </div>
 </div>
 
 <script>
-var FAECHER = ['Biologie','Englisch','Ethik','Seminarfach','Geschichte','Deutsch','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe','Organisation','Feedback'];
+var FAECHER = ['Biologie','Englisch','Ethik','Seminarfach','Geschichte','Geschichte Jolina','Deutsch Maja & Milo','Deutsch Jolina & Tami','Informatik','Musik','Wirtschaft & Recht','Sport','Mathe Maja & Milo','Mathe Jolina & Tami','Organisation','Feedback'];
 var ARTEN = ['Tafelbild / Folie','Mitschrift','Arbeitsblatt','Buchseite','Aufgabe / Hausaufgabe','Korrigierte Arbeit','Vortrag / Präsentation','Tonaufnahme / Transkript','Sonstiges'];
-var MAX_SEITE = 3200, MAX_MB = 1000, TEIL_MB = 12;   // große Dateien (z. B. Stundenaufnahmen) gehen in Teilen, der Mac setzt sie wieder zusammen
-var state = {fach:null, arten:[], files:[], busy:false};
+// Kennt der Server ein Fach noch nicht (Skript-Version 5), geht es unter dem alten Fach; der genaue Kurs steht vorn in der Beschreibung, z. B. „[Mathe Jolina & Tami] …“.
+var RUECKFALL = {'Feedback':'Organisation','Seminarfach':'Organisation','Geschichte Jolina':'Geschichte',
+  'Deutsch Maja & Milo':'Deutsch','Deutsch Jolina & Tami':'Deutsch','Mathe Maja & Milo':'Mathe','Mathe Jolina & Tami':'Mathe'};
+var MB = 1048576;
+var MAX_SEITE = 3200;     // längste Seite verkleinerter Fotos (Pixel)
+var VERKLEINERN_AB = 2.5; // nur Fotos über 2,5 MB werden verkleinert, PDFs und Aufnahmen nie
+var MAX_MB = 1000;        // größte Datei
+var TEIL_MB = 5;          // alles darüber geht in Teilen (name.teil-001-von-003 …), der Mac setzt sie wieder zusammen
+var state = {fach:null, arten:[], files:[], busy:false, fehlgeschlagen:[]};
 var $ = function(id){ return document.getElementById(id); };
 
 // Server: Google-Apps-Script-Schnittstelle (doPost). Ohne Cookies, daher keine Probleme mit mehreren Google-Konten.
@@ -215,28 +233,48 @@ function heute(){ var d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOff
 $('datum').value = heute();
 try { $('von').value = localStorage.getItem('sa_name') || ''; } catch(e){}
 
-function mb(n){ return (n/1048576).toFixed(n<1048576?2:1).replace('.',',')+' MB'; }
+function mb(n){ return (n/MB).toFixed(n<MB?2:1).replace('.',',')+' MB'; }
+function warte(ms){ return new Promise(function(ok){ setTimeout(ok,ms); }); }
 
 $('datei').onchange = function(e){
-  [].forEach.call(e.target.files, function(f){ state.files.push({file:f, status:''}); });
+  [].forEach.call(e.target.files, function(f){ var it={file:f, status:''}; state.files.push(it); vorschau(it); });
   e.target.value=''; render(); check();
 };
+
+// Vorschaubilder: klein (88 px) und eins nach dem anderen. Früher wurde jedes Foto in voller Größe angezeigt;
+// bei vielen Handyfotos braucht das Hunderte MB Speicher, und Chrome auf Android lädt die Seite dann neu.
+var vorschauListe=[], vorschauLaeuft=false;
+function vorschau(it){
+  if (!/^image\//.test(it.file.type) || it.file.size>40*MB || !window.createImageBitmap) return;
+  vorschauListe.push(it); if (!vorschauLaeuft) naechsteVorschau();
+}
+function naechsteVorschau(){
+  var it=vorschauListe.shift(); if (!it) { vorschauLaeuft=false; return; }
+  vorschauLaeuft=true;
+  createImageBitmap(it.file,{resizeWidth:120,resizeQuality:'low'}).catch(function(){ return createImageBitmap(it.file); })
+    .then(function(bm){
+      var c=document.createElement('canvas'), s=Math.max(88/bm.width,88/bm.height), w=bm.width*s, h=bm.height*s;
+      c.width=88; c.height=88; c.getContext('2d').drawImage(bm,(88-w)/2,(88-h)/2,w,h);
+      if (bm.close) bm.close();
+      it.thumb=c.toDataURL('image/jpeg',0.7); c.width=c.height=0; render();
+    }).catch(function(){}).then(function(){ setTimeout(naechsteVorschau,20); });
+}
 
 function render(){
   var ul=$('liste'); ul.innerHTML='';
   state.files.forEach(function(it,i){
     var li=document.createElement('li'), f=it.file, th;
-    if (/^audio\//.test(f.type)) { th=document.createElement('div'); th.className='thumb'; th.textContent='TON'; }
-    else if (/^image\//.test(f.type)) { th=document.createElement('img'); th.className='thumb'; th.alt='';
-      th.src=it.url||(it.url=URL.createObjectURL(f)); }
+    if (it.thumb) { th=document.createElement('img'); th.className='thumb'; th.alt=''; th.src=it.thumb; }
     else { th=document.createElement('div'); th.className='thumb';
-      th.textContent=(f.name.split('.').pop()||'?').slice(0,4).toUpperCase(); }
+      th.textContent=/^audio\//.test(f.type)?'TON':/^image\//.test(f.type)?'FOTO':(f.name.split('.').pop()||'?').slice(0,4).toUpperCase(); }
     var fn=document.createElement('div'); fn.className='fn';
     var n=document.createElement('div'); n.textContent=f.name;
     var s=document.createElement('small'); s.textContent=mb(f.size);
     fn.appendChild(n); fn.appendChild(s);
+    if (it.fehler) { var e=document.createElement('small'); e.className='err'; e.style.display='block'; e.textContent=it.fehler; fn.appendChild(e); }
     li.appendChild(th); li.appendChild(fn);
-    if (it.status) { var st=document.createElement('span'); st.className='st '+(it.status==='fertig'?'ok':it.status==='Fehler'?'err':'');
+    if (it.status) { var st=document.createElement('span');
+      st.className='st '+(it.status==='fertig'||it.status==='schon da'?'ok':it.status==='Fehler'?'err':'');
       st.textContent=it.status; li.appendChild(st); }
     else { var x=document.createElement('button'); x.className='x'; x.type='button'; x.setAttribute('aria-label','Entfernen'); x.textContent='×';
       x.onclick=function(){ state.files.splice(i,1); render(); check(); }; li.appendChild(x); }
@@ -266,91 +304,191 @@ function check(){
 }
 $('was').addEventListener('input', check);
 
+// Fotos nur verkleinern, wenn sie sehr groß sind. Speicher sofort wieder freigeben (wichtig auf Android).
 function verkleinern(f){
-  return new Promise(function(res){
-    if (!/^image\/(jpeg|png|heic|heif|webp)$/.test(f.type) || !window.createImageBitmap) return res(f);
-    createImageBitmap(f).then(function(bm){
-      var s = Math.min(1, MAX_SEITE/Math.max(bm.width,bm.height));
-      if (s===1 && f.size<3e6 && f.type==='image/jpeg') return res(f);
-      var c=document.createElement('canvas'); c.width=Math.round(bm.width*s); c.height=Math.round(bm.height*s);
-      c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
-      c.toBlob(function(b){ if(!b || b.size>=f.size) return res(f);
-        res(new File([b], f.name.replace(/\.[^.]+$/,'')+'.jpg', {type:'image/jpeg'})); }, 'image/jpeg', 0.88);
-    }).catch(function(){ res(f); });
-  });
+  if (!/^image\/(jpeg|png|heic|heif|webp)$/.test(f.type) || f.size<=VERKLEINERN_AB*MB || !window.createImageBitmap) return Promise.resolve(f);
+  return createImageBitmap(f).then(function(bm){
+    var s=Math.min(1, MAX_SEITE/Math.max(bm.width,bm.height)), c=document.createElement('canvas');
+    c.width=Math.round(bm.width*s); c.height=Math.round(bm.height*s);
+    c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+    if (bm.close) bm.close();
+    return new Promise(function(res){ c.toBlob(function(b){ c.width=c.height=0;
+      // nicht kleiner geworden oder immer noch so groß, dass es in Teile müsste → Original (Teile bleiben so wiederaufnehmbar)
+      res(!b || b.size>=f.size || b.size>TEIL_MB*MB ? f : new File([b], f.name.replace(/\.[^.]+$/,'')+'.jpg', {type:'image/jpeg'})); }, 'image/jpeg', 0.88); });
+  }).catch(function(){ return f; });
 }
 
-function base64(f){
+// Base64 erst direkt vor dem Senden, nur für diese eine Datei bzw. diesen Teil.
+function lesen(blob, nochmal){
   return new Promise(function(res,rej){ var r=new FileReader();
-    r.onload=function(){ res(String(r.result).split(',')[1]||''); }; r.onerror=rej; r.readAsDataURL(f); });
+    r.onload=function(){ var s=String(r.result); res(s.slice(s.indexOf(',')+1)); };
+    r.onerror=function(){ rej(r.error||new Error('Lesefehler')); };
+    r.readAsDataURL(blob); })
+  .catch(function(e){
+    if (!nochmal) return warte(1000).then(function(){ return lesen(blob,true); });
+    var x=new Error('Datei lässt sich nicht mehr lesen ('+(e&&e.name||'Lesefehler')+'). Bitte neu auswählen.'); x.lesen=true; throw x; });
 }
 
-function call(fn){ var args=[].slice.call(arguments,1), body=JSON.stringify(AKTION[fn].apply(null,args)), versuch=0;
+// Bei Netzproblemen warten, bis das Handy wieder online und die Seite sichtbar ist, statt Versuche zu verbrauchen.
+function bereit(){
+  return new Promise(function(ok){ var t;
+    function p(){ if (navigator.onLine!==false && document.visibilityState!=='hidden') {
+      clearInterval(t); window.removeEventListener('online',p); document.removeEventListener('visibilitychange',p); ok(); } }
+    t=setInterval(p,2000); window.addEventListener('online',p); document.addEventListener('visibilitychange',p); p(); });
+}
+function kurz(t){ return String(t||'').replace(/<(style|script)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,160)||'leere Antwort'; }
+var ENDGUELTIG = /Fach|Kurs|zu groß|Ungültig/;
+var PAUSEN = [2000,5000,10000,20000,30000,45000,60000];   // 8 Versuche, gut 3 Minuten plus Wartezeit ohne Netz
+function call(fn, args, beiFehler){
+  var body=JSON.stringify(AKTION[fn].apply(null,args)), versuch=0, start=Date.now();
+  var frist=Math.round(60000+45000*body.length/MB);           // Zeit bis „hängt“: 1 min + 45 s pro MB
   function los(){ versuch++;
-    return fetch(API,{method:'POST',body:body,redirect:'follow',credentials:'omit'})
-      .then(function(r){ if(!r.ok) throw new Error('Server antwortet nicht ('+r.status+')'); return r.json(); })
-      .then(function(d){ if(!d.ok) throw new Error(d.fehler||'Fehler'); return d[ERGEBNIS[fn]]; })
-      .catch(function(e){ if(versuch<5 && !/Fach|zu groß|Ungültig/.test(e.message)) return new Promise(function(ok){setTimeout(ok,[1500,4000,8000,15000][versuch-1]);}).then(los); throw e; }); }
-  return los(); }
+    var ac=window.AbortController?new AbortController():null, uhr=ac?setTimeout(function(){ ac.abort(); },frist):0;
+    return fetch(API,{method:'POST',body:body,redirect:'follow',credentials:'omit',signal:ac?ac.signal:undefined})
+      .then(function(r){ return r.text().then(function(t){ return {status:r.status, ok:r.ok, t:t}; }); })
+      .then(function(r){ clearTimeout(uhr); var d;
+          try { d=JSON.parse(r.t); } catch(e){ throw new Error((r.ok?'Unerwartete Antwort':'Server-Fehler '+r.status)+': '+kurz(r.t)); }
+          if (!d.ok) throw new Error('Server: '+(d.fehler||'unbekannter Fehler'));
+          return d[ERGEBNIS[fn]]; },
+        function(e){ clearTimeout(uhr);
+          throw new Error(e&&e.name==='AbortError' ? 'Zeitüberschreitung ('+Math.round(frist/1000)+' s ohne Antwort)'
+            : navigator.onLine===false ? 'Kein Internet' : 'Verbindung abgebrochen'); })
+      .catch(function(e){
+        if (ENDGUELTIG.test(e.message) || versuch>PAUSEN.length || Date.now()-start>20*60000) throw e;
+        if (beiFehler) beiFehler(e.message, versuch);
+        return warte(PAUSEN[versuch-1]).then(bereit).then(los); });
+  }
+  return los();
+}
 
 function fortschritt(x){ $('prog').style.display='block'; $('prog').firstChild.style.width=Math.round(x*100)+'%'; }
+
+// Bildschirm anlassen, solange hochgeladen wird; beim Schließen warnen.
+var sperre=null;
+function wach(an){
+  if (!navigator.wakeLock) return;
+  if (an && !sperre) navigator.wakeLock.request('screen').then(function(s){ sperre=s; s.addEventListener('release',function(){ sperre=null; }); }).catch(function(){});
+  if (!an && sperre) { sperre.release().catch(function(){}); sperre=null; }
+}
+document.addEventListener('visibilitychange', function(){ if (state.busy && document.visibilityState==='visible') wach(true); });
+window.addEventListener('beforeunload', function(e){ if (state.busy) { e.preventDefault(); e.returnValue=''; } });
+
+// Wiederaufnahme: Was angekommen ist, merkt sich die Seite. Wird sie neu geladen (Android tut das bei wenig Speicher),
+// wählt man dieselben Dateien nochmal; Angekommenes wird übersprungen, große Dateien laufen ab dem nächsten Teil weiter.
+var OFFEN='sa_offen';
+function ladeOffen(){ try { var o=JSON.parse(localStorage.getItem(OFFEN)||'null'); if (o && o.id && Date.now()-o.zeit<3*86400000) return o; } catch(e){} return null; }
+function speichereOffen(o){ try { if (o) localStorage.setItem(OFFEN, JSON.stringify(o)); else localStorage.removeItem(OFFEN); } catch(e){} }
+function schluessel(f){ return f.name+'|'+f.size; }
+function zeigeOffen(){
+  var o=ladeOffen(); $('offen').hidden=!o||state.busy; if (!o) return;
+  var k=o.namen.length, t=new Date(o.zeit).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+  $('offenText').textContent='Der letzte Upload ist nicht vollständig angekommen ('+o.fach+', '+t+' Uhr, '+k+' Datei'+(k===1?'':'en')+' da). '+
+    'Wähle '+o.fach+' und dieselben Dateien einfach nochmal aus: Was schon angekommen ist, wird übersprungen.';
+}
+$('offenWeg').onclick=function(){ var o=ladeOffen(); speichereOffen(null); zeigeOffen();
+  if (o) call('beendeUpload',[o.id,o.namen]).catch(function(){}); };   // Angekommenes trotzdem als fertig melden
+(function(){ var o=ladeOffen(); if (!o || FAECHER.indexOf(o.fach)<0) return; state.fach=o.fach;
+  [].forEach.call($('faecher').children,function(c){ c.setAttribute('aria-pressed', String(c.textContent===o.fach)); }); })();
+
+function starte(meta){
+  return call('starteUpload',[meta]).catch(function(e){
+    var alt=RUECKFALL[meta.fach]; if (!alt || !/Fach/.test(e.message)) throw e;
+    return call('starteUpload',[{fach:alt, art:meta.art, datum:meta.datum, von:meta.von, was:'['+meta.fach+'] '+meta.was}]);
+  });
+}
 
 $('los').onclick = function(){
   if (state.busy) return;
   if (rec && rec.state==='recording') { $('msg').textContent='Bitte erst die Aufnahme beenden.'; return; }
-  state.busy=true; $('msg').textContent=''; check(); fortschritt(0.03);
+  state.busy=true; $('msg').textContent=''; $('offen').hidden=true; $('info').hidden=false; wach(true); check(); fortschritt(0.02);
   var von=$('von').value.trim(); try{ localStorage.setItem('sa_name', von); }catch(e){}
   var meta={fach:state.fach, art:istFeedback()?[]:state.arten, datum:$('datum').value, von:von, was:$('was').value};
-  var namen=[], fehler=0, n=state.files.length;
-  // Kennt der Server „Feedback“ oder „Seminarfach“ noch nicht (ältere Skript-Version), geht es als Organisation mit Kennzeichen [Feedback] bzw. [Seminarfach].
-  call('starteUpload', meta).catch(function(e){
-    if (['Feedback','Seminarfach'].indexOf(meta.fach)<0 || !/Fach/.test(e && e.message)) throw e;
-    return call('starteUpload', {fach:'Organisation', art:meta.art, datum:meta.datum, von:von, was:'['+meta.fach+'] '+meta.was});
-  }).then(function(id){
-    var kette=Promise.resolve(), schlecht=[];
-    function eine(it,i,zweiter){
-        it.status=zweiter?'neuer Versuch …':'lädt …'; render();
-        return verkleinern(it.file).then(function(f){
-          if (f.size>MAX_MB*1048576) throw new Error('zu groß');
-          var T=TEIL_MB*1048576;
-          if (f.size<=T) return base64(f).then(function(b){ return call('ladeDatei', id, f.name, f.type, b); });
-          var n=Math.ceil(f.size/T), k=Promise.resolve(), z=function(x){ return ('00'+x).slice(-3); };
-          for (var t=0;t<n;t++) (function(t){ k=k.then(function(){
-            it.status='Teil '+(t+1)+'/'+n; render();
-            return base64(f.slice(t*T,(t+1)*T)).then(function(b){ return call('ladeDatei', id, f.name+'.teil-'+z(t+1)+'-von-'+z(n), 'application/octet-stream', b); }); }); })(t);
-          return k.then(function(){ return f.name; });
-        }).then(function(name){ namen.push(name); it.status='fertig'; },
-                function(){ if(zweiter){ fehler++; it.status='Fehler'; } else { schlecht.push(it); it.status='wartet auf 2. Versuch'; } })
-          .then(function(){ render(); if(!zweiter) fortschritt(0.05+0.9*(i+1)/n); });
+  var dateien=state.files.slice(), n=dateien.length, neu=0;
+  var gesamt=dateien.reduce(function(a,it){ return a+it.file.size; },0)||1;
+  dateien.forEach(function(it){ it.gesendet=0; it.status='wartet'; it.fehler=''; }); render();
+  function zeigeFortschritt(){ fortschritt(0.03+0.94*Math.min(1,dateien.reduce(function(a,it){ return a+it.gesendet; },0)/gesamt)); }
+  var o=ladeOffen(), idP;
+  if (o && o.fach===meta.fach) idP=Promise.resolve(o.id);   // unterbrochenen Upload im selben Ordner fortsetzen
+  else {
+    if (o) call('beendeUpload',[o.id,o.namen]).catch(function(){});
+    idP=starte(meta).then(function(id){ o={id:id, fach:meta.fach, zeit:Date.now(), fertig:{}, teile:{}, namen:[]}; speichereOffen(o); return id; });
+  }
+  idP.then(function(id){
+    var schlecht=[], kette=Promise.resolve(), ordnerWeg=false;
+    function eine(it, zweiter){
+      var key=schluessel(it.file);
+      if (ordnerWeg) { it.status=''; return Promise.resolve(); }
+      if (o.fertig[key]) { it.status='schon da'; it.gesendet=it.file.size; render(); zeigeFortschritt(); return Promise.resolve(); }
+      it.status=zweiter?'neuer Versuch …':'wird vorbereitet …'; it.fehler=''; render();
+      function hinweis(text, v){ it.status='Versuch '+(v+1)+' …'; it.fehler=text+' – wird wiederholt'; render(); }
+      return verkleinern(it.file).then(function(f){
+        if (f.size>MAX_MB*MB) throw new Error('Zu groß (max. '+MAX_MB+' MB).');
+        var T=TEIL_MB*MB, faktor=it.file.size/(f.size||1);
+        if (f.size<=T) { it.status='lädt …'; render();
+          return lesen(f).then(function(b){ return call('ladeDatei',[id,f.name,f.type,b],hinweis); })
+            .then(function(){ it.gesendet=it.file.size; return f.name; }); }
+        var anz=Math.ceil(f.size/T), z=function(x){ return ('00'+x).slice(-3); }, st=o.teile[key];
+        if (!st || st.n!==anz) st=o.teile[key]={n:anz, k:0};
+        it.gesendet=Math.min(f.size,st.k*T)*faktor; zeigeFortschritt();
+        var k=Promise.resolve();
+        for (var t=st.k; t<anz; t++) (function(t){ k=k.then(function(){
+          it.status='Teil '+(t+1)+'/'+anz; it.fehler=''; render();
+          return lesen(f.slice(t*T,(t+1)*T))
+            .then(function(b){ return call('ladeDatei',[id, f.name+'.teil-'+z(t+1)+'-von-'+z(anz), 'application/octet-stream', b], hinweis); })
+            .then(function(){ st.k=t+1; speichereOffen(o); it.gesendet=Math.min(f.size,(t+1)*T)*faktor; zeigeFortschritt(); });
+        }); })(t);
+        return k.then(function(){ return f.name; });
+      }).then(function(name){
+        o.fertig[key]=name; delete o.teile[key]; if (o.namen.indexOf(name)<0) o.namen.push(name); speichereOffen(o);
+        it.status='fertig'; it.fehler=''; it.gesendet=it.file.size; neu++;
+      }, function(e){
+        var msg=e&&e.message||String(e);
+        if (/Ungültig/.test(msg)) { ordnerWeg=true; it.status=''; it.fehler=''; return; }   // alter Ordner schon verarbeitet
+        if (zweiter || e.lesen || ENDGUELTIG.test(msg)) { it.status='Fehler'; it.fehler=msg; it.lesen=!!e.lesen; }
+        else { schlecht.push(it); it.status='wartet auf 2. Versuch'; it.fehler=msg; }
+      }).then(function(){ render(); zeigeFortschritt(); });
     }
-    state.files.forEach(function(it,i){ kette=kette.then(function(){ return eine(it,i,false); }); });
-    // Zweiter Durchgang für alles, was trotz Wiederholungen nicht ankam (nach kurzer Pause)
-    kette=kette.then(function(){ if(!schlecht.length) return;
-      return new Promise(function(ok){setTimeout(ok,5000);}).then(function(){
-        var k2=Promise.resolve(); schlecht.forEach(function(it){ k2=k2.then(function(){ return eine(it,0,true); }); }); return k2; }); });
-    return kette.then(function(){ state.fehlgeschlagen=state.files.filter(function(it){ return it.status==='Fehler'; });
-      return call('beendeUpload', id, namen); });
+    dateien.forEach(function(it){ kette=kette.then(function(){ return eine(it,false); }); });
+    // Zweiter Durchgang für alles, was trotz Wiederholungen nicht ankam (nach kurzer Pause, erst wenn wieder online)
+    kette=kette.then(function(){ if (!schlecht.length) return;
+      return warte(5000).then(bereit).then(function(){
+        var k2=Promise.resolve(); schlecht.forEach(function(it){ k2=k2.then(function(){ return eine(it,true); }); }); return k2; }); });
+    return kette.then(function(){
+      if (ordnerWeg) { speichereOffen(null); throw new Error('Der frühere Upload-Ordner ist schon verarbeitet. Bitte nochmal tippen, dann geht alles in einen neuen Ordner'); }
+      state.fehlgeschlagen=dateien.filter(function(it){ return it.status==='Fehler'; });
+      if (state.fehlgeschlagen.length && !o.namen.length) {
+        throw new Error('Keine Datei angekommen. '+state.fehlgeschlagen[0].file.name+': '+state.fehlgeschlagen[0].fehler); }
+      return call('beendeUpload',[id,o.namen]);
+    });
   }).then(function(){
-    fortschritt(1); state.busy=false;
-    if (fehler && !namen.length) throw new Error('Keine Datei hochgeladen.');
-    $('fertigText').textContent = (meta.fach==='Feedback' && !n) ? 'Feedback angekommen. Danke, das hilft dem System!' : namen.length+' Datei'+(namen.length>1?'en':'')+' für '+state.fach+' angekommen'+
-      (fehler? ', '+fehler+' fehlgeschlagen. Tippe unten, um nur diese nochmal zu schicken.' : '. Der Assistent kümmert sich darum.');
-    $('nochmal').textContent = fehler ? 'Fehlgeschlagene nochmal senden' : 'Noch etwas hochladen';
+    state.busy=false; wach(false); $('info').hidden=true; fortschritt(1);
+    var fl=state.fehlgeschlagen, k=o.namen.length;
+    if (!fl.length) speichereOffen(null);   // alles da; sonst bleibt der Ordner für „nochmal senden“ gemerkt
+    $('fertigText').textContent = (meta.fach==='Feedback' && !n) ? 'Feedback angekommen. Danke, das hilft dem System!'
+      : k+' Datei'+(k!==1?'en':'')+' für '+meta.fach+' angekommen'+
+        (fl.length ? '. '+fl.length+' fehlgeschlagen ('+fl[0].file.name+': '+fl[0].fehler+'). Tippe unten, um nur diese nochmal zu schicken.' : '. Der Assistent kümmert sich darum.');
+    $('nochmal').textContent = fl.length ? 'Fehlgeschlagene nochmal senden' : 'Noch etwas hochladen';
     $('form').hidden=true; $('bar').hidden=true; $('fertig').hidden=false; window.scrollTo(0,0);
   }).catch(function(e){
-    state.busy=false; check();
-    $('msg').textContent='Hat nicht geklappt: '+(e && e.message ? e.message : e)+' – bitte nochmal versuchen.';
+    state.busy=false; wach(false); $('info').hidden=true; check(); zeigeOffen();
+    $('msg').textContent='Hat nicht geklappt: '+(e && e.message ? e.message : e)+' – bitte nochmal tippen.';
   });
 };
 
 $('nochmal').onclick=function(){
   var rest=state.fehlgeschlagen||[]; state.fehlgeschlagen=[];
-  if (rest.length) { state.files=rest; rest.forEach(function(it){ it.status=''; }); render();
-    $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check(); $('los').click(); return; }
+  if (rest.length) {
+    var weg=rest.filter(function(it){ return it.lesen; });
+    state.files=rest.filter(function(it){ return !it.lesen; });
+    state.files.forEach(function(it){ it.status=''; it.fehler=''; }); render();
+    $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check();
+    if (weg.length) { $('msg').textContent='Bitte neu auswählen (ließ sich nicht lesen): '+weg.map(function(it){ return it.file.name; }).join(', '); return; }
+    $('los').click(); return; }
   state.files=[]; state.arten=[]; $('was').value=''; render();
   [].forEach.call($('arten').children,function(c){c.setAttribute('aria-pressed','false');});
-  $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check();
+  $('prog').style.display='none'; $('fertig').hidden=true; $('form').hidden=false; $('bar').hidden=false; check(); zeigeOffen();
 };
+zeigeOffen();
 check();
 </script>
 </body>
