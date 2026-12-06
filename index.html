@@ -389,6 +389,17 @@ var OFFEN='sa_offen';
 function ladeOffen(){ try { var o=JSON.parse(localStorage.getItem(OFFEN)||'null'); if (o && o.id && Date.now()-o.zeit<3*86400000) return o; } catch(e){} return null; }
 function speichereOffen(o){ try { if (o) localStorage.setItem(OFFEN, JSON.stringify(o)); else localStorage.removeItem(OFFEN); } catch(e){} }
 function schluessel(f){ return f.name+'|'+f.size; }
+// Eindeutige Namen im Upload-Ordner: Das iPhone nennt jedes Kamerafoto „image.jpg“. Zweite Datei gleichen Namens
+// wird image_2.jpg usw. Der Name wird pro Datei (name|size) gemerkt, damit Wiederaufnahme und Teile ihn wiederfinden.
+function eindeutig(o, key, name){
+  o.ziel=o.ziel||{};
+  if (o.ziel[key]) return o.ziel[key];
+  var belegt={}; o.namen.forEach(function(x){ belegt[x]=1; });
+  Object.keys(o.ziel).forEach(function(k){ belegt[o.ziel[k]]=1; });
+  var i=name.lastIndexOf('.'), stamm=i>0?name.slice(0,i):name, endung=i>0?name.slice(i):'', neu=name, nr=2;
+  while (belegt[neu]) neu=stamm+'_'+(nr++)+endung;
+  o.ziel[key]=neu; speichereOffen(o); return neu;
+}
 function zeigeOffen(){
   var o=ladeOffen(); $('offen').hidden=!o||state.busy; if (!o) return;
   var k=o.namen.length, t=new Date(o.zeit).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'});
@@ -433,10 +444,11 @@ $('los').onclick = function(){
       function hinweis(text, v){ it.status='Versuch '+(v+1)+' …'; it.fehler=text+' – wird wiederholt'; render(); }
       return verkleinern(it.file).then(function(f){
         if (f.size>MAX_MB*MB) throw new Error('Zu groß (max. '+MAX_MB+' MB).');
+        var name=eindeutig(o, key, f.name);
         var T=TEIL_MB*MB, faktor=it.file.size/(f.size||1);
         if (f.size<=T) { it.status='lädt …'; render();
-          return lesen(f).then(function(b){ return call('ladeDatei',[id,f.name,f.type,b],hinweis); })
-            .then(function(){ it.gesendet=it.file.size; return f.name; }); }
+          return lesen(f).then(function(b){ return call('ladeDatei',[id,name,f.type,b],hinweis); })
+            .then(function(){ it.gesendet=it.file.size; return name; }); }
         var anz=Math.ceil(f.size/T), z=function(x){ return ('00'+x).slice(-3); }, st=o.teile[key];
         if (!st || st.n!==anz) st=o.teile[key]={n:anz, k:0};
         it.gesendet=Math.min(f.size,st.k*T)*faktor; zeigeFortschritt();
@@ -444,10 +456,10 @@ $('los').onclick = function(){
         for (var t=st.k; t<anz; t++) (function(t){ k=k.then(function(){
           it.status='Teil '+(t+1)+'/'+anz; it.fehler=''; render();
           return lesen(f.slice(t*T,(t+1)*T))
-            .then(function(b){ return call('ladeDatei',[id, f.name+'.teil-'+z(t+1)+'-von-'+z(anz), 'application/octet-stream', b], hinweis); })
+            .then(function(b){ return call('ladeDatei',[id, name+'.teil-'+z(t+1)+'-von-'+z(anz), 'application/octet-stream', b], hinweis); })
             .then(function(){ st.k=t+1; speichereOffen(o); it.gesendet=Math.min(f.size,(t+1)*T)*faktor; zeigeFortschritt(); });
         }); })(t);
-        return k.then(function(){ return f.name; });
+        return k.then(function(){ return name; });
       }).then(function(name){
         o.fertig[key]=name; delete o.teile[key]; if (o.namen.indexOf(name)<0) o.namen.push(name); speichereOffen(o);
         it.status='fertig'; it.fehler=''; it.gesendet=it.file.size; neu++; if (it.scan) merkeScans();
